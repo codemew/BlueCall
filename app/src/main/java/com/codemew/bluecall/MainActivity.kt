@@ -29,6 +29,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,8 @@ import com.codemew.bluecall.ui.HomeUi
 import com.codemew.bluecall.ui.PermissionsScreen
 import com.codemew.bluecall.ui.SettingsActions
 import com.codemew.bluecall.ui.SettingsScreen
+import com.codemew.bluecall.ui.adaptive.LocalFold
+import com.codemew.bluecall.ui.adaptive.rememberFold
 import com.codemew.bluecall.ui.glass.GlassBackdrop
 import com.codemew.bluecall.ui.theme.BlueCallTheme
 import com.codemew.bluecall.ui.theme.LocalBlueCallLook
@@ -104,7 +107,9 @@ class MainActivity : ComponentActivity() {
             BlueCallTheme(settings.theme) {
                 val dark = LocalBlueCallLook.current.dark
                 LaunchedEffect(dark) { applySystemBars(dark) }
-                GlassBackdrop(speed = HOME_LIQUID_SPEED) { MainContent(settings) }
+                CompositionLocalProvider(LocalFold provides rememberFold()) {
+                    GlassBackdrop(speed = HOME_LIQUID_SPEED) { MainContent(settings) }
+                }
             }
         }
     }

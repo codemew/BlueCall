@@ -197,11 +197,7 @@ class CallNotifications(private val context: Context) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun action(action: String, requestCode: Int): PendingIntent = PendingIntent.getBroadcast(
-        context, requestCode,
-        Intent(context, NotificationActionReceiver::class.java).setAction(action),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun action(action: String, requestCode: Int): PendingIntent = actionIntent(context, action, requestCode)
 
     private fun createChannels() {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -255,5 +251,12 @@ class CallNotifications(private val context: Context) {
         const val ACTION_TOGGLE_MUTE = "com.codemew.bluecall.action.TOGGLE_MUTE"
         const val ACTION_TOGGLE_SPEAKER = "com.codemew.bluecall.action.TOGGLE_SPEAKER"
         const val ACTION_RESUME = "com.codemew.bluecall.action.RESUME"
+
+        /** A tap that reaches [NotificationActionReceiver]: notification and picture-in-picture buttons. */
+        fun actionIntent(context: Context, action: String, requestCode: Int): PendingIntent = PendingIntent.getBroadcast(
+            context, requestCode,
+            Intent(context, NotificationActionReceiver::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }

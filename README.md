@@ -2,7 +2,7 @@
 
 Low-latency voice calls between two Android phones over Bluetooth or direct Wi-Fi. No internet, SIM, router or pairing needed. Open BlueCall on both phones, and each one shows the other in its *Nearby phones* list. Tap the Bluetooth or Wi-Fi button to call.
 
-Built for Samsung Galaxy phones on Android 12 or newer, and works on any Android 12+ phone with Bluetooth LE. Wi-Fi calls need Wi-Fi Aware on both phones.
+Built for Samsung Galaxy phones on Android 12 or newer, including the Galaxy Z Fold 8 and Z Fold 8 Ultra, and works on any Android 12+ phone with Bluetooth LE. Wi-Fi calls need Wi-Fi Aware on both phones.
 
 ## Features
 
@@ -37,6 +37,19 @@ Built for Samsung Galaxy phones on Android 12 or newer, and works on any Android
 - **Audio output**: earpiece (screen turns off at your ear), speaker, Bluetooth headset or wired headset.
 - **Interruptions**: a regular phone call automatically puts the BlueCall call on hold.
 - **Settings › Calls**: "Wi-Fi calling" and "Use system calling" switches, both on by default.
+- **Foldables** (Galaxy Z Fold 8 and Z Fold 8 Ultra, and other foldables and tablets):
+  - **Layouts for every screen shape:**
+    - The cover screens use one column: the Fold 8's 10:16 screen and the Ultra's 21:9 screen.
+    - The main screens use two panes: the Fold 8's 4:3 screen and the Ultra's near-square 10:9 screen. Home has status on one side and nearby phones on the other; Settings has two columns of cards; the call screen has the person on one side and the controls on the other.
+  - **Book posture** (half open, held like a book): the two panes meet exactly at the fold, so nothing sits across the crease.
+  - **Flex Mode** (half open on a table): the call screen shows who you're talking to above the fold, with the controls below it. Home shows its status above the fold and nearby phones below.
+  - **Cover to main screen:** opening or closing the phone mid-call keeps everything as it was. BlueCall adapts in place instead of restarting.
+  - **Landscape cover screen:** the call screen goes side by side so it fits the short height.
+- **Multitasking**:
+  - **Split screen, App pairs and pop-up view:** every BlueCall screen resizes to any window. A pop-up window can be as small as 320 × 400 dp.
+  - **Its own window for calls:** the call screen can sit next to BlueCall's home screen or another app.
+  - **Picture-in-picture:** going Home or pressing Back during a call shrinks it into a floating window, with Mute and Hang up buttons. The window doesn't animate, to save battery.
+  - **Taskbar:** layouts leave room for the Fold's taskbar and for camera cutouts.
 - **Appearance**:
   - Frosted-glass cards and buttons with real background blur, over flowing liquid colours. The call screen flows at full speed and full resolution; Home and Settings drift slowly.
   - Smooth spring animations for presses, screen changes, list updates and call controls. Halos pulse around the avatar while ringing.
@@ -115,7 +128,14 @@ The Bluetooth and audio paths need real hardware. Checklist:
    ```
 
    Overnight check: `adb shell dumpsys batterystats --reset`, exit BlueCall, and the next morning `adb shell dumpsys batterystats com.codemew.bluecall` shows no wakeups or CPU time.
-8. **Auto-offline**: set it to 15 min, go to the home screen, lock the phone. Once the phone next wakes after 15 min, BlueCall has shut down and posted a "went offline" note.
+8. **Foldables** (Galaxy Z Fold 8 / Z Fold 8 Ultra):
+   - Start a call on the cover screen, then open the phone. The call screen moves to the main screen without restarting: the timer keeps counting and audio carries on.
+   - Half fold the phone on a table (Flex Mode): the person is above the fold, the controls below.
+   - Hold it half open like a book: the panes meet at the fold.
+   - Turn the cover screen sideways during a call: it switches to side by side.
+   - Put BlueCall in split screen next to another app, and in a pop-up window. Each screen should stay usable down to a small pop-up.
+   - During a call, swipe Home: the call shrinks into picture-in-picture. Mute and Hang up from its buttons, then tap it to go back to the full call screen.
+9. **Auto-offline**: set it to 15 min, go to the home screen, lock the phone. Once the phone next wakes after 15 min, BlueCall has shut down and posted a "went offline" note.
 
 ## How it works
 
@@ -148,6 +168,7 @@ Over Wi-Fi (Wi-Fi Aware), discovery and the data link replace the Bluetooth part
 - `bluetooth/`: advertiser, scanner, L2CAP server/connector, and `LinkTuner` (fast link during calls).
 - `wifi/`: Wi-Fi Aware publishing and discovery, the CONNECT/READY/BUSY messages, and the data link for each side of a call.
 - `telecom/`: `SystemCall`, the bridge to Android's calling system (Jetpack Telecom).
+- `ui/adaptive/`: `PaneLayouts` (pure, unit-tested rules for one or two panes, from window size and fold posture) and `TwoPanes`. The fold posture comes from Jetpack WindowManager.
 - `audio/`: `AudioEngine` (capture and playout threads), `JitterBuffer`, `RoutePolicy` (where audio goes as devices come and go, unit-tested), `AudioRouter` (follows the calling system, or sets mode, focus and the output device itself; proximity) and `VoiceEffects`.
 - `service/`: `BlueCallService` (owns everything; one `shutdown()` path) and the notifications.
 - `power/`: wakelocks, the non-wakeup idle check, and battery-settings shortcuts.

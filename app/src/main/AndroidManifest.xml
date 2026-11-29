@@ -72,27 +72,56 @@
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:resizeableActivity="true"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.BlueCall"
         tools:targetApi="36">
 
+        <!--
+            Foldables and multitasking (Galaxy Z Fold cover and main screens, split screen,
+            pop-up view, Flex Mode):
+            - Every screen resizes to any window; nothing locks orientation or aspect ratio.
+            - Size, fold and orientation changes are handled in place rather than by
+              restarting the activity, so opening the phone (cover to main screen) or
+              resizing a window keeps everything, including a call, exactly as it was.
+            - <layout> sets the smallest pop-up window that still shows a usable screen.
+        -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
+            <layout
+                android:defaultHeight="720dp"
+                android:defaultWidth="420dp"
+                android:gravity="center"
+                android:minHeight="400dp"
+                android:minWidth="320dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
+        <!--
+            The call screen has its own task, so it can sit beside BlueCall's home screen or
+            another app in split screen or pop-up view, and shrink into picture-in-picture.
+            It leaves Recents when the call ends. (No <layout> minimum here: Android uses it
+            as the smallest picture-in-picture size too.)
+        -->
         <activity
             android:name=".CallActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="false"
             android:launchMode="singleTop"
+            android:resizeableActivity="true"
             android:showWhenLocked="true"
+            android:supportsPictureInPicture="true"
+            android:taskAffinity="com.codemew.bluecall.call"
             android:turnScreenOn="true" />
 
         <!--

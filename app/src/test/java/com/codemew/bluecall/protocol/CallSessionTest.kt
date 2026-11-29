@@ -77,7 +77,7 @@ class CallSessionTest {
             pingIntervalMs = 30, linkTimeoutMs = 120,
         )
         // Drain what A writes so its writes never block.
-        val drain = Thread { runCatching { while (p.bIn.read() >= 0) Unit } }.apply { isDaemon = true; start() }
+        val drain = Thread { runCatching { while (p.bIn.read() >= 0) { /* discard */ } } }.apply { isDaemon = true; start() }
         a.start()
         assertTrue(ra.closed.await(3, TimeUnit.SECONDS))
         assertTrue(ra.error is LinkTimeoutException)
