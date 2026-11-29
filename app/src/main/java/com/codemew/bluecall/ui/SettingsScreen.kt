@@ -1,5 +1,21 @@
 package com.codemew.bluecall.ui
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import com.codemew.bluecall.ui.adaptive.LocalFold
+import com.codemew.bluecall.ui.adaptive.PaneLayouts
+import com.codemew.bluecall.ui.adaptive.Split
+import com.codemew.bluecall.ui.adaptive.TwoPanes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -138,17 +154,11 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            AppearanceCard(settings, actions)
-
+        val window = LocalWindowInfo.current.containerSize
+        val layout = with(LocalDensity.current) {
+            PaneLayouts.settings(window.width.toDp().value, window.height.toDp().value, LocalFold.current)
+        }
+        val otherCards: @Composable ColumnScope.() -> Unit = {
             GlassCard {
                 CardTitle("Your name")
                 NameField(settings.displayName, deviceName, actions.onName)
@@ -252,9 +262,57 @@ fun SettingsScreen(
                 CardTitle("About")
                 Text(versionText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(12.dp))
+        }
+        if (layout.split == Split.SIDE_BY_SIDE) {
+            // Wide main screen, or half open like a book: Appearance on one side, everything else on the other.
+            TwoPanes(
+                layout,
+                first = { insets ->
+                    SettingsColumn(padding, insets.only(WindowInsetsSides.Start), Modifier.fillMaxSize(), end = 8.dp) {
+                        AppearanceCard(settings, actions)
+                    }
+                },
+                second = { insets ->
+                    SettingsColumn(padding, insets.only(WindowInsetsSides.End), Modifier.fillMaxSize(), start = 8.dp) {
+                        otherCards()
+                    }
+                },
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                SettingsColumn(
+                    padding,
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    Modifier.fillMaxHeight().widthIn(max = layout.maxContentWidth.dp).fillMaxWidth(),
+                ) {
+                    AppearanceCard(settings, actions)
+                    otherCards()
+                }
+            }
         }
     }
+}
+
+/** One scrolling column of settings cards, below the top bar. */
+@Composable
+private fun SettingsColumn(
+    padding: PaddingValues,
+    insets: WindowInsets,
+    modifier: Modifier,
+    start: Dp = 16.dp,
+    end: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .padding(top = padding.calculateTopPadding())
+            .windowInsetsPadding(insets)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = start, end = end, top = 8.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

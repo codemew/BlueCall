@@ -83,6 +83,7 @@ private val pressSpring = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.
  *
  * @param speed liquid flow speed (1 = lively call screen, ~0.25 = slow drift).
  * @param resolutionScale fraction of full resolution the liquid is rendered at.
+ * @param motion false keeps the liquid still whatever the settings (picture-in-picture).
  */
 @Composable
 fun GlassBackdrop(
@@ -91,11 +92,12 @@ fun GlassBackdrop(
     resolutionScale: Float = 0.5f,
     scrim: Float = -1f,
     liquid: List<Color> = LocalBlueCallLook.current.liquid,
+    motion: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val look = LocalBlueCallLook.current
     val hazeState = rememberHazeState()
-    val animate = rememberMotionAllowed(look.motion)
+    val animate = rememberMotionAllowed(look.motion) && motion
     val scrimAlpha = if (scrim >= 0f) scrim else if (look.dark) 0.32f else 0.38f
     val scrimColor = if (look.dark) Color.Black else Color.White
     Box(modifier.fillMaxSize()) {

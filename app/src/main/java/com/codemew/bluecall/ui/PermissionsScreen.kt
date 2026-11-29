@@ -1,5 +1,8 @@
 package com.codemew.bluecall.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,54 +36,58 @@ import com.codemew.bluecall.ui.glass.GlassSurface
 
 @Composable
 fun PermissionsScreen(showOpenSettings: Boolean, onContinue: () -> Unit, onOpenSettings: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        Spacer(Modifier.height(16.dp))
-        GlassSurface(Modifier.size(84.dp), shape = CircleShape) {
-            Icon(
-                Icons.Filled.PhoneInTalk,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(40.dp).align(Alignment.Center),
-            )
-        }
-        Text("Call nearby phones over Bluetooth or Wi-Fi", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "No internet, no SIM, no pairing. BlueCall needs a few permissions first:",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        GlassCard {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Reason(
-                    Icons.Filled.Sensors,
-                    "Nearby devices",
-                    "To find, be found by and connect to phones with BlueCall open, over Bluetooth and direct Wi-Fi. Your location is never used.",
-                )
-                Reason(Icons.Filled.Mic, "Microphone", "For your voice during calls. Only used while a call is in progress.")
-                Reason(
-                    Icons.Filled.Notifications,
-                    "Notifications",
-                    "To ring for incoming calls and show call status on the lock screen.",
+    // Centred and kept to a readable width on main screens and in landscape.
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+            GlassSurface(Modifier.size(84.dp), shape = CircleShape) {
+                Icon(
+                    Icons.Filled.PhoneInTalk,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp).align(Alignment.Center),
                 )
             }
-        }
-        if (showOpenSettings) {
+            Text("Call nearby phones over Bluetooth or Wi-Fi", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Some permissions were denied. Turn them on in BlueCall's app settings.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
+                "No internet, no SIM, no pairing. BlueCall needs a few permissions first:",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            GlassButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open app settings") }
-        }
-        GlassButton(onClick = onContinue, modifier = Modifier.fillMaxWidth(), tint = MaterialTheme.colorScheme.primary) {
-            Text("Continue", style = MaterialTheme.typography.titleMedium)
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Reason(
+                        Icons.Filled.Sensors,
+                        "Nearby devices",
+                        "To find, be found by and connect to phones with BlueCall open, over Bluetooth and direct Wi-Fi. Your location is never used.",
+                    )
+                    Reason(Icons.Filled.Mic, "Microphone", "For your voice during calls. Only used while a call is in progress.")
+                    Reason(
+                        Icons.Filled.Notifications,
+                        "Notifications",
+                        "To ring for incoming calls and show call status on the lock screen.",
+                    )
+                }
+            }
+            if (showOpenSettings) {
+                Text(
+                    "Some permissions were denied. Turn them on in BlueCall's app settings.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                GlassButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open app settings") }
+            }
+            GlassButton(onClick = onContinue, modifier = Modifier.fillMaxWidth(), tint = MaterialTheme.colorScheme.primary) {
+                Text("Continue", style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }

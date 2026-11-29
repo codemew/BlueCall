@@ -13,6 +13,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +78,10 @@ import com.codemew.bluecall.call.NearbyPeer
 import com.codemew.bluecall.call.Transport
 import com.codemew.bluecall.service.PresenceState
 import com.codemew.bluecall.service.RadioStatus
+import com.codemew.bluecall.ui.adaptive.LocalFold
+import com.codemew.bluecall.ui.adaptive.PaneLayouts
+import com.codemew.bluecall.ui.adaptive.Split
+import com.codemew.bluecall.ui.adaptive.TwoPanes
 import com.codemew.bluecall.ui.glass.GlassButton
 import com.codemew.bluecall.ui.glass.GlassCard
 import com.codemew.bluecall.ui.glass.GlassIconButton
@@ -111,6 +126,12 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     // Only ticks while a "call ended" banner may be showing.
     val recentEnd = ui.lastEnd?.let { end -> end.takeIf { rememberTickingNow() - it.atMs < 8_000 } }
     val wifiNotice = wifiNotice(ui, actions)
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val layout = with(density) {
+        PaneLayouts.home(window.width.toDp().value, window.height.toDp().value, LocalFold.current)
+    }
+    val single = layout.split == Split.NONE
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -131,80 +152,153 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                 ),
             )
         },
-        bottomBar = { ExitBar(actions.onExit) },
+        bottomBar = { if (single) ExitBar(actions.onExit) },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = padding.calculateBottomPadding() + 16.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "status") { StatusCard(ui, actions, Modifier.animateItem()) }
-
-            val reachable = ui.bluetoothOn || ui.presence.online
-            if (ui.presence.online && !ui.bluetoothOn) {
-                item(key = "bluetooth-off") {
-                    NoticeCard(
-                        icon = Icons.Filled.BluetoothDisabled,
-                        title = "Bluetooth is off",
-                        body = "You can still call phones over Wi-Fi. Turn Bluetooth on to reach phones without Wi-Fi Aware too.",
-                        action = "Turn on" to actions.onEnableBluetooth,
-                        modifier = Modifier.animateItem(),
-                    )
+        val top = padding.calculateTopPadding() + 4.dp
+        val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+        when (layout.split) {
+            Split.NONE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    Modifier
+                        .fillMaxHeight()
+                        .windowInsetsPadding(horizontalInsets)
+                        .widthIn(max = layout.maxContentWidth.dp)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = top,
+                        bottom = padding.calculateBottomPadding() + 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    statusItems(ui, actions, recentEnd, wifiNotice)
+                    nearbyItems(ui, actions)
                 }
-            }
-            if (ui.presence.online && wifiNotice != null) {
-                item(key = "wifi") { wifiNotice(Modifier.animateItem()) }
-            }
-            if (reachable && !ui.notificationsAllowed) {
-                item(key = "notifications") {
-                    NoticeCard(
-                        icon = Icons.Filled.NotificationsOff,
-                        title = "Notifications are off",
-                        body = "Without them you won't hear incoming calls while the phone is locked.",
-                        action = "Allow" to actions.onAllowNotifications,
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-            if (reachable && !ui.fullScreenAllowed) {
-                item(key = "fullscreen") {
-                    NoticeCard(
-                        icon = Icons.Filled.PhoneLocked,
-                        title = "Show calls on the lock screen",
-                        body = "Allow full-screen notifications so incoming calls fill the screen when the phone is locked.",
-                        action = "Allow" to actions.onAllowFullScreen,
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-            }
-            if (reachable && !ui.batteryUnrestricted && !ui.batteryCardDismissed) {
-                item(key = "battery") { BatteryCard(ui.isSamsung, actions, Modifier.animateItem()) }
             }
 
-            recentEnd?.let { end ->
-                item(key = "ended") { LastCallBanner(end, Modifier.animateItem()) }
-            }
-
-            if (ui.presence.online) {
-                item(key = "header") {
-                    SectionTitle("Nearby phones", Modifier.animateItem().padding(top = 8.dp))
-                }
-                if (ui.peers.isEmpty()) {
-                    item(key = "searching") { SearchingRow(ui.presence, Modifier.animateItem()) }
-                } else {
-                    items(ui.peers, key = { it.sessionId }) { peer ->
-                        PeerRow(
-                            peer,
-                            actions.onCall,
-                            Modifier.animateItem(fadeInSpec = listSpring, fadeOutSpec = listSpring),
-                        )
+            // Side by side (wide main screen, or half open like a book): status on
+            // one side with Exit under it, nearby phones on the other.
+            Split.SIDE_BY_SIDE -> TwoPanes(
+                layout,
+                first = { insets ->
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Start))) {
+                        LazyColumn(
+                            Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = top, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { statusItems(ui, actions, recentEnd, wifiNotice) }
+                        ExitBar(actions.onExit)
                     }
-                }
+                },
+                second = { insets ->
+                    LazyColumn(
+                        Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.End)),
+                        contentPadding = PaddingValues(
+                            start = 8.dp,
+                            end = 16.dp,
+                            top = top,
+                            bottom = padding.calculateBottomPadding() + 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { nearbyItems(ui, actions) }
+                },
+            )
+
+            // Flex Mode, half open on a table: status above the fold, nearby
+            // phones and their call buttons below it, within easy reach.
+            Split.TOP_BOTTOM -> TwoPanes(
+                layout,
+                first = { insets ->
+                    LazyColumn(
+                        Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { statusItems(ui, actions, recentEnd, wifiNotice) }
+                },
+                second = { insets ->
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))) {
+                        LazyColumn(
+                            Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { nearbyItems(ui, actions) }
+                        ExitBar(actions.onExit)
+                    }
+                },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.statusItems(
+    ui: HomeUi,
+    actions: HomeActions,
+    recentEnd: CallEnd?,
+    wifiNotice: (@Composable (Modifier) -> Unit)?,
+) {
+    item(key = "status") { StatusCard(ui, actions, Modifier.animateItem()) }
+
+    val reachable = ui.bluetoothOn || ui.presence.online
+    if (ui.presence.online && !ui.bluetoothOn) {
+        item(key = "bluetooth-off") {
+            NoticeCard(
+                icon = Icons.Filled.BluetoothDisabled,
+                title = "Bluetooth is off",
+                body = "You can still call phones over Wi-Fi. Turn Bluetooth on to reach phones without Wi-Fi Aware too.",
+                action = "Turn on" to actions.onEnableBluetooth,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+    if (ui.presence.online && wifiNotice != null) {
+        item(key = "wifi") { wifiNotice(Modifier.animateItem()) }
+    }
+    if (reachable && !ui.notificationsAllowed) {
+        item(key = "notifications") {
+            NoticeCard(
+                icon = Icons.Filled.NotificationsOff,
+                title = "Notifications are off",
+                body = "Without them you won't hear incoming calls while the phone is locked.",
+                action = "Allow" to actions.onAllowNotifications,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+    if (reachable && !ui.fullScreenAllowed) {
+        item(key = "fullscreen") {
+            NoticeCard(
+                icon = Icons.Filled.PhoneLocked,
+                title = "Show calls on the lock screen",
+                body = "Allow full-screen notifications so incoming calls fill the screen when the phone is locked.",
+                action = "Allow" to actions.onAllowFullScreen,
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+    if (reachable && !ui.batteryUnrestricted && !ui.batteryCardDismissed) {
+        item(key = "battery") { BatteryCard(ui.isSamsung, actions, Modifier.animateItem()) }
+    }
+
+    recentEnd?.let { end ->
+        item(key = "ended") { LastCallBanner(end, Modifier.animateItem()) }
+    }
+}
+
+private fun LazyListScope.nearbyItems(ui: HomeUi, actions: HomeActions) {
+    if (ui.presence.online) {
+        item(key = "header") {
+            SectionTitle("Nearby phones", Modifier.animateItem().padding(top = 8.dp))
+        }
+        if (ui.peers.isEmpty()) {
+            item(key = "searching") { SearchingRow(ui.presence, Modifier.animateItem()) }
+        } else {
+            items(ui.peers, key = { it.sessionId }) { peer ->
+                PeerRow(
+                    peer,
+                    actions.onCall,
+                    Modifier.animateItem(fadeInSpec = listSpring, fadeOutSpec = listSpring),
+                )
             }
         }
     }
@@ -568,7 +662,9 @@ private fun ExitBar(onExit: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .wrapContentWidth()
+            .widthIn(max = PaneLayouts.READABLE_WIDTH.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         GlassButton(onClick = onExit, modifier = Modifier.fillMaxWidth(), tint = HangUpRed) {
