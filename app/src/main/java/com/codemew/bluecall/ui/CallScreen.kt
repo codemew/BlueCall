@@ -147,9 +147,14 @@ fun CallScreen(
     val layout = PaneLayouts.call(windowWidth, windowHeight, LocalFold.current)
 
     GlassBackdrop(speed = 1f, resolutionScale = 1f, scrim = 0.24f) {
-        val header: @Composable (compact: Boolean) -> Unit = { compact -> CallHeader(state, ui, actions, compact, onPipSource) }
+        // A very short single-pane window (small pop-up view): no avatar, smaller buttons,
+        // so Hang up stays on screen without scrolling.
+        val tiny = layout.split == Split.NONE && windowHeight < TINY_HEIGHT
+        val header: @Composable (compact: Boolean) -> Unit = { compact ->
+            CallHeader(state, ui, actions, compact, onPipSource, showAvatar = !tiny)
+        }
         val controls: @Composable () -> Unit = {
-            CallControls(state, ui, actions, onNoise = { panel = Panel.NOISE }, onRoutes = { panel = Panel.ROUTES })
+            CallControls(state, ui, actions, onNoise = { panel = Panel.NOISE }, onRoutes = { panel = Panel.ROUTES }, small = tiny)
         }
         when (layout.split) {
             Split.NONE -> Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -252,6 +257,9 @@ fun CallScreen(
 
 private val PANEL_MAX_WIDTH = 560.dp
 
+/** Below this height (dp) a single-pane call screen drops the avatar and shrinks its buttons. */
+private const val TINY_HEIGHT = 520f
+
 /** Which radio, who, and how the call is going. [compact] for short windows and Flex Mode. */
 @Composable
 private fun CallHeader(
@@ -260,6 +268,7 @@ private fun CallHeader(
     actions: CallActions,
     compact: Boolean,
     onPipSource: (android.graphics.Rect) -> Unit,
+    showAvatar: Boolean = true,
 ) {
     val peer = state.peer
     val ringing = state is CallState.Incoming || state is CallState.Ringing || state is CallState.Dialing
@@ -278,27 +287,29 @@ private fun CallHeader(
             )
         }
     }
-    Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
-    AvatarWithHalo(
-        peer?.name ?: "",
-        ringing,
-        if (compact) 84.dp else 124.dp,
-        // Where picture-in-picture grows from: a 3:4 area around the avatar, matching its window.
-        Modifier.onGloballyPositioned { coordinates ->
-            val bounds = coordinates.boundsInWindow()
-            val halfWidth = bounds.width / 2f
-            val halfHeight = halfWidth * 4f / 3f
-            onPipSource(
-                android.graphics.Rect(
-                    (bounds.center.x - halfWidth).roundToInt(),
-                    (bounds.center.y - halfHeight).roundToInt(),
-                    (bounds.center.x + halfWidth).roundToInt(),
-                    (bounds.center.y + halfHeight).roundToInt(),
-                ),
-            )
-        },
-    )
-    Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
+    if (showAvatar) {
+        Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
+        AvatarWithHalo(
+            peer?.name ?: "",
+            ringing,
+            if (compact) 84.dp else 124.dp,
+            // Where picture-in-picture grows from: a 3:4 area around the avatar, matching its window.
+            Modifier.onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                val halfWidth = bounds.width / 2f
+                val halfHeight = halfWidth * 4f / 3f
+                onPipSource(
+                    android.graphics.Rect(
+                        (bounds.center.x - halfWidth).roundToInt(),
+                        (bounds.center.y - halfHeight).roundToInt(),
+                        (bounds.center.x + halfWidth).roundToInt(),
+                        (bounds.center.y + halfHeight).roundToInt(),
+                    ),
+                )
+            },
+        )
+    }
+    Spacer(Modifier.height(if (!showAvatar) 12.dp else if (compact) 10.dp else 18.dp))
     Text(
         peer?.name ?: "Call ended",
         style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
@@ -327,6 +338,7 @@ private fun CallControls(
     actions: CallActions,
     onNoise: () -> Unit,
     onRoutes: () -> Unit,
+    small: Boolean = false,
 ) {
     val controls = when (state) {
         is CallState.Incoming -> Controls.INCOMING
@@ -342,16 +354,17 @@ private fun CallControls(
         label = "controls",
     ) { kind ->
         when (kind) {
-            Controls.INCOMING -> IncomingControls(actions)
+            Controls.INCOMING -> IncomingControls(actions, small)
             Controls.IN_CALL -> InCallControls(
                 active = state is CallState.Active,
                 ui = ui,
                 actions = actions,
                 onNoise = onNoise,
                 onRoutes = onRoutes,
+                small = small,
             )
 
-            Controls.ENDED -> Spacer(Modifier.height(140.dp).fillMaxWidth())
+            Controls.ENDED -> Spacer(Modifier.height(if (small) 100.dp else 140.dp).fillMaxWidth())
         }
     }
 }
@@ -474,18 +487,18 @@ private fun breathing(to: Float, periodMs: Int): Float {
 }
 
 @Composable
-private fun IncomingControls(actions: CallActions) {
+private fun IncomingControls(actions: CallActions, small: Boolean) {
     val glow = if (LocalMotionAllowed.current) breathing(1.08f, 900) else 1f
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
-        RoundAction(Icons.Filled.CallEnd, "Decline", HangUpRed, actions.onDecline)
+        RoundAction(Icons.Filled.CallEnd, "Decline", HangUpRed, actions.onDecline, small)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (small) 84.dp else 120.dp), contentAlignment = Alignment.Center) {
                 PulseRings(CallGreen, Modifier.matchParentSize(), rings = 2, periodMs = 1800)
                 GlassIconButton(
                     onClick = actions.onAnswer,
                     icon = Icons.Filled.Call,
                     contentDescription = "Answer",
-                    size = 78.dp,
+                    size = if (small) 62.dp else 78.dp,
                     tint = CallGreen,
                     modifier = Modifier.graphicsLayer {
                         scaleX = glow
@@ -505,7 +518,9 @@ private fun InCallControls(
     actions: CallActions,
     onNoise: () -> Unit,
     onRoutes: () -> Unit,
+    small: Boolean,
 ) {
+    val toggleSize = if (small) 56.dp else 68.dp
     val hasExternal = ui.routes.any { it.type.isHeadset }
     val routeLabel = when (ui.route?.type) {
         RouteType.SPEAKER -> "Speaker"
@@ -520,6 +535,7 @@ private fun InCallControls(
                 onClick = actions.onMute,
                 icon = if (ui.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
                 label = if (ui.muted) "Unmute" else "Mute",
+                size = toggleSize,
                 enabled = active,
             )
             GlassToggleButton(
@@ -527,19 +543,20 @@ private fun InCallControls(
                 onClick = { if (hasExternal) onRoutes() else actions.onSpeaker() },
                 icon = ui.route?.type?.let(::routeIcon) ?: Icons.AutoMirrored.Filled.VolumeUp,
                 label = routeLabel,
+                size = toggleSize,
             )
-            GlassToggleButton(checked = false, onClick = onNoise, icon = Icons.Filled.GraphicEq, label = "Noise")
+            GlassToggleButton(checked = false, onClick = onNoise, icon = Icons.Filled.GraphicEq, label = "Noise", size = toggleSize)
         }
-        Spacer(Modifier.height(30.dp))
-        RoundAction(Icons.Filled.CallEnd, "Hang up", HangUpRed, actions.onHangUp)
+        Spacer(Modifier.height(if (small) 10.dp else 30.dp))
+        RoundAction(Icons.Filled.CallEnd, "Hang up", HangUpRed, actions.onHangUp, small)
     }
 }
 
 @Composable
-private fun RoundAction(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+private fun RoundAction(icon: ImageVector, label: String, color: Color, onClick: () -> Unit, small: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
-            GlassIconButton(onClick = onClick, icon = icon, contentDescription = label, size = 78.dp, tint = color)
+        Box(Modifier.size(if (small) 76.dp else 120.dp), contentAlignment = Alignment.Center) {
+            GlassIconButton(onClick = onClick, icon = icon, contentDescription = label, size = if (small) 62.dp else 78.dp, tint = color)
         }
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
