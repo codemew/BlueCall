@@ -20,7 +20,14 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** How see-through the glass is. SOLID turns blur off for maximum readability. */
 enum class GlassStyle { CLEAR, FROSTED, SOLID }
 
+/**
+ * The overall look: background, surfaces and effects. Each style works with
+ * every colour palette. See `ui.theme.Styles` for what each one does.
+ */
+enum class ThemeStyle { LIQUID_GLASS, AURORA, MINIMAL, BOLD, PAPER, MONO, NEON, AMOLED }
+
 data class ThemeSettings(
+    val style: ThemeStyle = ThemeStyle.LIQUID_GLASS,
     /** A palette id from `ui.theme.Palettes`; unknown ids fall back to the phone's own colours. */
     val palette: String = DEFAULT_PALETTE,
     val mode: ThemeMode = ThemeMode.SYSTEM,
@@ -48,6 +55,12 @@ data class AppSettings(
     val wifiCalling: Boolean = true,
     /** Register calls with Android's calling system (earphones, car kits, watches). */
     val systemCalling: Boolean = true,
+    /** The welcome tour has been completed (or skipped by an existing user). */
+    val onboardingDone: Boolean = false,
+    /** Keep a list of recent calls on this phone. */
+    val saveCallHistory: Boolean = true,
+    /** Which launcher icon is shown; an id from `AppIcons`. */
+    val appIcon: String = DEFAULT_APP_ICON,
 ) {
     /** Opus frame duration: 10 ms for lowest latency, 20 ms for the best battery/latency balance. */
     val frameMs: Int get() = if (ultraLowLatency) 10 else 20
@@ -56,6 +69,7 @@ data class AppSettings(
         const val DEFAULT_AUTO_OFFLINE_MINUTES = 30
         val AUTO_OFFLINE_CHOICES = listOf(0, 15, 30, 60)
         const val MAX_DISPLAY_NAME = 32
+        const val DEFAULT_APP_ICON = "classic"
     }
 }
 
@@ -76,6 +90,10 @@ object SettingsKeys {
     val THEME_ANIMATED = booleanPreferencesKey("theme_animated_backgrounds")
     val WIFI_CALLING = booleanPreferencesKey("wifi_calling")
     val SYSTEM_CALLING = booleanPreferencesKey("system_calling")
+    val THEME_STYLE = stringPreferencesKey("theme_style")
+    val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+    val SAVE_CALL_HISTORY = booleanPreferencesKey("save_call_history")
+    val APP_ICON = stringPreferencesKey("app_icon")
 }
 
 fun Preferences.toAppSettings(): AppSettings {
@@ -94,6 +112,7 @@ fun Preferences.toAppSettings(): AppSettings {
             .takeIf { it in AppSettings.AUTO_OFFLINE_CHOICES } ?: defaults.autoOfflineMinutes,
         batteryCardDismissed = this[SettingsKeys.BATTERY_CARD_DISMISSED] ?: defaults.batteryCardDismissed,
         theme = ThemeSettings(
+            style = enumOrDefault(this[SettingsKeys.THEME_STYLE], ThemeStyle.LIQUID_GLASS),
             palette = this[SettingsKeys.THEME_PALETTE]?.takeIf { it.isNotBlank() } ?: ThemeSettings.DEFAULT_PALETTE,
             mode = enumOrDefault(this[SettingsKeys.THEME_MODE], ThemeMode.SYSTEM),
             customHue = normalizeHue(this[SettingsKeys.THEME_CUSTOM_HUE]),
@@ -102,6 +121,9 @@ fun Preferences.toAppSettings(): AppSettings {
         ),
         wifiCalling = this[SettingsKeys.WIFI_CALLING] ?: defaults.wifiCalling,
         systemCalling = this[SettingsKeys.SYSTEM_CALLING] ?: defaults.systemCalling,
+        onboardingDone = this[SettingsKeys.ONBOARDING_DONE] ?: defaults.onboardingDone,
+        saveCallHistory = this[SettingsKeys.SAVE_CALL_HISTORY] ?: defaults.saveCallHistory,
+        appIcon = this[SettingsKeys.APP_ICON]?.takeIf { it.isNotBlank() } ?: defaults.appIcon,
     )
 }
 

@@ -51,7 +51,13 @@ import com.codemew.bluecall.call.Transport
 import com.codemew.bluecall.call.isCallInProgress
 import com.codemew.bluecall.call.peer
 import com.codemew.bluecall.call.withPeer
+import com.codemew.bluecall.call.EndReason
 import com.codemew.bluecall.data.AppSettings
+import com.codemew.bluecall.data.CallDirection
+import com.codemew.bluecall.data.CallHistory
+import com.codemew.bluecall.data.CallHistoryRepository
+import com.codemew.bluecall.data.CallLogEntry
+import com.codemew.bluecall.data.PhoneIdentity
 import com.codemew.bluecall.data.SettingsRepository
 import com.codemew.bluecall.power.PowerPolicy
 import com.codemew.bluecall.protocol.CallLink
@@ -113,8 +119,17 @@ class BlueCallService : Service() {
     private lateinit var systemCall: SystemCall
 
     private var settings = AppSettings()
-    private val sessionId = Random.nextInt()
+
+    /** This phone's id as other phones see it: kept between runs, so recent calls and favourites match. */
+    private val sessionId by lazy { PhoneIdentity.get(this) }
     private var state: CallState = CallState.Offline
+
+    // Recent calls: written on a scope that outlives the service, so a call that ends with Exit is still saved.
+    private val history by lazy { CallHistoryRepository(this) }
+    private val historyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var callStartedAtMs = 0L
+    private var callConnectedAtMs = 0L
+    private var callOutgoing = false
 
     // Bluetooth
     private var adapter: BluetoothAdapter? = null
@@ -490,6 +505,7 @@ class BlueCallService : Service() {
     }
 
     private fun onStateChanged(previous: CallState) {
+        trackCallForHistory(previous)
         if (previous.isCallInProgress && !state.isCallInProgress) {
             lastActivityElapsed = SystemClock.elapsedRealtime()
             BlueCall.callUiFlow.value = CallUiState()
@@ -504,6 +520,38 @@ class BlueCallService : Service() {
         }
         refreshNotification()
         updateIdleCheck()
+    }
+
+    /** Notes when a call starts and connects, and saves it to Recent calls when it ends. */
+    private fun trackCallForHistory(previous: CallState) {
+        val now = System.currentTimeMillis()
+        val current = state
+        if (!previous.isCallInProgress && current.isCallInProgress) {
+            callStartedAtMs = now
+            callConnectedAtMs = 0L
+            callOutgoing = current is CallState.Dialing
+        }
+        if (current is CallState.Active && previous !is CallState.Active) callConnectedAtMs = current.connectedAtMs
+        if (!previous.isCallInProgress || current.isCallInProgress) return
+
+        val peer = previous.peer ?: return
+        val connected = callConnectedAtMs > 0L
+        // Exit during a call ends it with no reason given; treat it as hanging up.
+        val reason = (current as? CallState.Idle)?.lastEnd?.reason ?: when (previous) {
+            is CallState.Active -> EndReason.HUNG_UP
+            is CallState.Incoming -> EndReason.DECLINED
+            else -> EndReason.CANCELLED
+        }
+        val entry = CallLogEntry(
+            phoneId = peer.sessionId,
+            name = peer.name,
+            transport = peer.transport,
+            direction = if (callOutgoing) CallDirection.OUTGOING else CallDirection.INCOMING,
+            outcome = CallHistory.outcomeOf(reason, connected),
+            startedAtMs = callStartedAtMs.takeIf { it > 0 } ?: now,
+            durationMs = if (connected) (now - callConnectedAtMs).coerceAtLeast(0) else 0L,
+        )
+        if (settings.saveCallHistory) historyScope.launch { runCatching { history.record(entry) } }
     }
 
     // ---------------------------------------------------------------------------------------------

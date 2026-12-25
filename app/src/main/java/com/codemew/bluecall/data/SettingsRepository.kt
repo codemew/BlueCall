@@ -55,6 +55,20 @@ class SettingsRepository(context: Context) {
 
     suspend fun setAnimatedBackgrounds(enabled: Boolean) = edit { it[SettingsKeys.THEME_ANIMATED] = enabled }
 
+    suspend fun setThemeStyle(style: ThemeStyle) = edit { it[SettingsKeys.THEME_STYLE] = style.name }
+
+    /** Style and palette together, so "Surprise me" changes both in one step. */
+    suspend fun setLook(style: ThemeStyle, palette: String) = edit {
+        it[SettingsKeys.THEME_STYLE] = style.name
+        it[SettingsKeys.THEME_PALETTE] = palette
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) = edit { it[SettingsKeys.ONBOARDING_DONE] = done }
+
+    suspend fun setSaveCallHistory(enabled: Boolean) = edit { it[SettingsKeys.SAVE_CALL_HISTORY] = enabled }
+
+    suspend fun setAppIcon(id: String) = edit { it[SettingsKeys.APP_ICON] = id }
+
     suspend fun setWifiCalling(enabled: Boolean) = edit { it[SettingsKeys.WIFI_CALLING] = enabled }
 
     suspend fun setSystemCalling(enabled: Boolean) = edit { it[SettingsKeys.SYSTEM_CALLING] = enabled }

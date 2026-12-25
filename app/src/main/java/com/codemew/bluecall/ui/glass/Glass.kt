@@ -45,9 +45,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,10 +58,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.codemew.bluecall.data.GlassStyle
-import com.codemew.bluecall.ui.liquid.LiquidBackground
+import com.codemew.bluecall.ui.liquid.StyleBackground
 import com.codemew.bluecall.ui.liquid.rememberMotionAllowed
+import com.codemew.bluecall.ui.theme.BackgroundKind
 import com.codemew.bluecall.ui.theme.BlueCallLook
 import com.codemew.bluecall.ui.theme.LocalBlueCallLook
+import com.codemew.bluecall.ui.theme.SurfaceKind
+import com.codemew.bluecall.ui.theme.cardShape
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
@@ -78,12 +84,13 @@ val LocalMotionAllowed = staticCompositionLocalOf { true }
 private val pressSpring = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)
 
 /**
- * Liquid colours behind everything, with a light scrim for readability. Glass
- * elements inside [content] blur and tint this backdrop.
+ * The current style's background behind everything: flowing liquid, aurora,
+ * paper, neon and so on. In the glass styles a light scrim keeps text readable
+ * and glass elements inside [content] blur and tint the background.
  *
- * @param speed liquid flow speed (1 = lively call screen, ~0.25 = slow drift).
+ * @param speed flow speed of moving backgrounds (1 = lively call screen, ~0.25 = slow drift).
  * @param resolutionScale fraction of full resolution the liquid is rendered at.
- * @param motion false keeps the liquid still whatever the settings (picture-in-picture).
+ * @param motion false keeps the background still whatever the settings (picture-in-picture, previews).
  */
 @Composable
 fun GlassBackdrop(
@@ -96,22 +103,23 @@ fun GlassBackdrop(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val look = LocalBlueCallLook.current
-    val hazeState = rememberHazeState()
+    val glass = look.spec.isGlass
+    val hazeState = if (glass) rememberHazeState() else null
     val animate = rememberMotionAllowed(look.motion) && motion
-    val scrimAlpha = if (scrim >= 0f) scrim else if (look.dark) 0.32f else 0.38f
+    val scrimAlpha = when {
+        !glass -> 0f
+        scrim >= 0f -> scrim
+        look.spec.background == BackgroundKind.AURORA -> if (look.dark) 0.22f else 0.30f
+        look.dark -> 0.32f
+        else -> 0.38f
+    }
     val scrimColor = if (look.dark) Color.Black else Color.White
     Box(modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .hazeSource(hazeState),
-        ) {
-            LiquidBackground(liquid, speed, animate, Modifier.matchParentSize(), resolutionScale)
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(scrimColor.copy(alpha = scrimAlpha)),
-            )
+        Box(Modifier.matchParentSize().then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier)) {
+            StyleBackground(look.spec.background, liquid, speed, animate, Modifier.matchParentSize(), resolutionScale)
+            if (scrimAlpha > 0f) {
+                Box(Modifier.matchParentSize().background(scrimColor.copy(alpha = scrimAlpha)))
+            }
         }
         CompositionLocalProvider(
             LocalHazeState provides hazeState,
@@ -122,9 +130,11 @@ fun GlassBackdrop(
 }
 
 /**
- * Frosted glass: blurs the liquid backdrop behind it, tints it, and adds a
- * light-catching rim and a soft top highlight. [tint] colours the glass
- * (green answer, red hang-up); unspecified means neutral glass.
+ * A card or button surface in the current style. In the glass styles it is
+ * frosted glass that blurs the background, with a light-catching rim and a soft
+ * top highlight; other styles draw flat, filled, paper, outlined, neon or black
+ * surfaces. [tint] colours the surface (green answer, red hang-up); unspecified
+ * means the style's neutral card. [pressed] (0–1) brightens it while pressed.
  */
 fun Modifier.glass(
     look: BlueCallLook,
@@ -133,6 +143,7 @@ fun Modifier.glass(
     tint: Color = Color.Unspecified,
     pressed: Float = 0f,
 ): Modifier {
+    if (!look.spec.isGlass) return styledSurface(look, shape, tint, pressed)
     val neutral = if (look.dark) Color(0xFF151A22) else Color.White
     val base = if (tint.isSpecified) tint else neutral
     val (blur, alpha, noise) = when (look.glass) {
@@ -169,10 +180,44 @@ fun Modifier.glass(
         }
 }
 
+/** The surfaces of the styles that aren't glass. */
+private fun Modifier.styledSurface(look: BlueCallLook, shape: Shape, tint: Color, pressed: Float): Modifier {
+    val tinted = tint.isSpecified
+    val fill = when {
+        tinted && look.spec.surface == SurfaceKind.NEON -> tint.copy(alpha = 0.88f)
+        tinted -> tint
+        else -> look.card
+    }
+    val glow = if (tinted) tint else look.accent
+    var m = when (look.spec.surface) {
+        SurfaceKind.ELEVATED -> shadow(if (tinted) 6.dp else 3.dp, shape, clip = false)
+        SurfaceKind.PAPER -> shadow(
+            if (tinted) 5.dp else 2.dp, shape, clip = false,
+            ambientColor = Color(0xFF3A2A10), spotColor = Color(0xFF3A2A10),
+        )
+        SurfaceKind.NEON -> shadow(if (tinted) 18.dp else 12.dp, shape, clip = false, ambientColor = glow, spotColor = glow)
+        else -> this
+    }
+    m = m.clip(shape).background(fill)
+    val edge = when (look.spec.surface) {
+        SurfaceKind.PAPER -> if (tinted) null else 0.75.dp to look.edge
+        SurfaceKind.OUTLINED -> if (tinted) null else 1.dp to look.edge
+        SurfaceKind.NEON -> 1.5.dp to (if (tinted) tint else look.edge)
+        SurfaceKind.BLACK -> if (tinted) null else 1.dp to look.edge
+        else -> null
+    }
+    if (edge != null) m = m.border(edge.first, edge.second, shape)
+    val overlay = if (look.dark || tinted) Color.White else Color.Black
+    return m.drawWithContent {
+        drawContent()
+        if (pressed > 0f) drawRect(overlay.copy(alpha = 0.12f * pressed))
+    }
+}
+
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
+    shape: Shape = cardShape(),
     tint: Color = Color.Unspecified,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -190,7 +235,11 @@ fun GlassCard(
     }
 }
 
-/** A glass pill button that squishes on press with a spring. */
+/**
+ * A pill button in the current style that squishes on press with a spring.
+ * [haptic] is the feel of the tap (null for none); system touch-feedback
+ * settings still apply.
+ */
 @Composable
 fun GlassButton(
     onClick: () -> Unit,
@@ -199,11 +248,13 @@ fun GlassButton(
     contentColor: Color = if (tint.isSpecified) Color.White else MaterialTheme.colorScheme.onSurface,
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(50),
+    haptic: HapticFeedbackType? = HapticFeedbackType.ContextClick,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, pressSpring, label = "press")
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier
             .graphicsLayer {
@@ -213,7 +264,10 @@ fun GlassButton(
                 alpha = if (enabled) 1f else 0.45f
             }
             .glass(LocalBlueCallLook.current, LocalHazeState.current, shape, tint, press)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+                haptic?.let(haptics::performHapticFeedback)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -227,7 +281,7 @@ fun GlassButton(
     }
 }
 
-/** A round glass button with an icon. */
+/** A round button with an icon, in the current style. */
 @Composable
 fun GlassIconButton(
     onClick: () -> Unit,
@@ -238,10 +292,12 @@ fun GlassIconButton(
     tint: Color = Color.Unspecified,
     iconTint: Color = if (tint.isSpecified) Color.White else MaterialTheme.colorScheme.onSurface,
     enabled: Boolean = true,
+    haptic: HapticFeedbackType? = HapticFeedbackType.ContextClick,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, pressSpring, label = "press")
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier
             .size(size)
@@ -252,7 +308,10 @@ fun GlassIconButton(
                 alpha = if (enabled) 1f else 0.45f
             }
             .glass(LocalBlueCallLook.current, LocalHazeState.current, CircleShape, tint, press)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+                haptic?.let(haptics::performHapticFeedback)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.45f))
@@ -286,6 +345,7 @@ fun GlassToggleButton(
             tint = if (checked) tint else Color.Unspecified,
             iconTint = iconColor,
             enabled = enabled,
+            haptic = if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
         )
         Text(
             label,

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -15,14 +16,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.codemew.bluecall.data.GlassStyle
-import com.codemew.bluecall.data.ThemeMode
 import com.codemew.bluecall.data.ThemeSettings
+import com.codemew.bluecall.data.ThemeStyle
 
 val CallGreen = Color(0xFF22C55E)
 val HangUpRed = Color(0xFFEF4444)
 
-/** Everything the glass and liquid components need to know about the current look. */
+/**
+ * Everything the glass, surface and background components need to know about
+ * the current look: the style, its colours, and the motion setting.
+ *
+ * @param card the fill of cards and buttons in styles that aren't glass.
+ * @param edge the outline of cards in styles that have one (Paper, Mono, Neon, AMOLED).
+ * @param accent the glow of Neon and the accent of the backgrounds.
+ */
 @Immutable
 data class BlueCallLook(
     val dark: Boolean,
@@ -30,6 +39,10 @@ data class BlueCallLook(
     val glass: GlassStyle,
     /** The user's "Animated backgrounds" setting (Battery Saver is checked separately). */
     val motion: Boolean,
+    val spec: StyleSpec = Styles.spec(ThemeStyle.LIQUID_GLASS),
+    val card: Color = Color.Unspecified,
+    val edge: Color = Color.Unspecified,
+    val accent: Color = Color.Unspecified,
 )
 
 val LocalBlueCallLook = staticCompositionLocalOf {
@@ -37,8 +50,9 @@ val LocalBlueCallLook = staticCompositionLocalOf {
 }
 
 /**
- * BlueCall's theme: the chosen palette (or the phone's own colours), light or
- * dark mode, and glass style. Switching palette morphs every colour smoothly.
+ * BlueCall's theme: the chosen style and palette (or the phone's own colours),
+ * light or dark mode, and glass strength. Switching style or palette morphs
+ * every colour smoothly.
  *
  * @param forceDark always dark, used by the call screen for white text over vivid colours.
  */
@@ -48,16 +62,12 @@ fun BlueCallTheme(
     forceDark: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val systemDark = isSystemInDarkTheme()
-    val dark = forceDark || when (theme.mode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val spec = Styles.spec(theme.style)
+    val dark = Styles.isDark(spec, theme.mode, isSystemInDarkTheme(), forceDark)
     val context = LocalContext.current
     val id = Palettes.resolveId(theme.palette)
-    val (scheme, liquid) = remember(id, theme.customHue, dark, context) {
-        when (id) {
+    val (scheme, liquid) = remember(id, theme.customHue, dark, spec, context) {
+        val (base, liquid) = when (id) {
             Palettes.DYNAMIC -> {
                 val s = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 s to Palettes.liquidFrom(listOf(s.primary, s.tertiary, s.secondary, s.primaryContainer))
@@ -73,13 +83,47 @@ fun BlueCallTheme(
                 SchemeGenerator.scheme(p.seed, dark) to p.liquid
             }
         }
+        Styles.adjust(base, spec, dark) to liquid
     }
     val animatedLiquid = liquid.map { animateColorAsState(it, morph, label = "liquid").value }
-    val look = BlueCallLook(dark, animatedLiquid, theme.glass, theme.animatedBackgrounds)
+    val colors = scheme.animated()
+    val look = BlueCallLook(
+        dark = dark,
+        liquid = animatedLiquid,
+        glass = theme.glass,
+        motion = theme.animatedBackgrounds && spec.animates,
+        spec = spec,
+        card = animateColorAsState(cardColor(spec, colors, dark), morph, label = "card").value,
+        edge = animateColorAsState(edgeColor(spec, colors, dark), morph, label = "edge").value,
+        accent = colors.primary,
+    )
     CompositionLocalProvider(LocalBlueCallLook provides look) {
-        MaterialTheme(colorScheme = scheme.animated(), content = content)
+        MaterialTheme(colorScheme = colors, content = content)
     }
 }
+
+/** The fill of a neutral card in each style. */
+internal fun cardColor(spec: StyleSpec, c: ColorScheme, dark: Boolean): Color = when (spec.surface) {
+    SurfaceKind.GLASS -> Color.Unspecified
+    SurfaceKind.ELEVATED -> if (dark) c.surfaceContainerHigh else c.surfaceContainerLowest
+    SurfaceKind.FILLED -> c.primaryContainer
+    SurfaceKind.PAPER -> c.surface
+    SurfaceKind.OUTLINED -> if (dark) c.surfaceContainer else c.surfaceContainerLowest
+    SurfaceKind.NEON -> c.surfaceContainerLow.copy(alpha = 0.72f)
+    SurfaceKind.BLACK -> Color.Black
+}
+
+internal fun edgeColor(spec: StyleSpec, c: ColorScheme, dark: Boolean): Color = when (spec.surface) {
+    SurfaceKind.PAPER -> c.outlineVariant
+    SurfaceKind.OUTLINED -> if (dark) c.outline else c.outlineVariant
+    SurfaceKind.NEON -> c.primary
+    SurfaceKind.BLACK -> c.primary.copy(alpha = 0.55f)
+    else -> Color.Unspecified
+}
+
+/** A card shape with the current style's corner radius. */
+@Composable
+fun cardShape(): RoundedCornerShape = RoundedCornerShape(LocalBlueCallLook.current.spec.cornerDp.dp)
 
 private val morph: AnimationSpec<Color> = tween(durationMillis = 450)
 
