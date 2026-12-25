@@ -147,7 +147,7 @@ class CallNotifications(private val context: Context) {
                 .setSmallIcon(R.drawable.ic_stat_bluecall)
                 .setContentTitle(context.getString(R.string.notif_missed_title))
                 .setContentText(context.getString(R.string.notif_missed_text, peer.name))
-                .setContentIntent(openMain())
+                .setContentIntent(openMain(showRecents = true))
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -185,9 +185,12 @@ class CallNotifications(private val context: Context) {
 
     private fun person(peer: PeerInfo) = Person.Builder().setName(peer.name).setImportant(true).build()
 
-    private fun openMain(): PendingIntent = PendingIntent.getActivity(
-        context, 30,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    /** Opens BlueCall's home screen; [showRecents] scrolls it to Recent calls (from a missed call). */
+    private fun openMain(showRecents: Boolean = false): PendingIntent = PendingIntent.getActivity(
+        context, if (showRecents) 31 else 30,
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_SHOW_RECENTS, showRecents),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

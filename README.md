@@ -50,12 +50,49 @@ Built for Samsung Galaxy phones on Android 12 or newer, including the Galaxy Z F
   - **Its own window for calls:** the call screen can sit next to BlueCall's home screen or another app.
   - **Picture-in-picture:** going Home or pressing Back during a call shrinks it into a floating window, with Mute and Hang up buttons. The window doesn't animate, to save battery.
   - **Taskbar:** layouts leave room for the Fold's taskbar and for camera cutouts.
-- **Appearance**:
-  - Frosted-glass cards and buttons with real background blur, over flowing liquid colours. The call screen flows at full speed and full resolution; Home and Settings drift slowly.
-  - Smooth spring animations for presses, screen changes, list updates and call controls. Halos pulse around the avatar while ringing.
-  - 14 colour themes: your phone's own colours, 12 presets (Ocean, Aurora, Sunset, Lavender, Rose, Forest, Mint, Citrus, Ember, Coral, Midnight, Graphite) and a custom colour from any hue.
-  - Light, dark or system mode, and Clear, Frosted or Solid glass (Solid turns blur off for maximum readability).
-  - "Animated backgrounds" can be switched off in Settings. Motion also pauses automatically in Battery Saver and when system animations are off.
+- **Home**:
+  - A calm status header showing whether you're online, the name nearby phones see, and Bluetooth/Wi-Fi status.
+  - Anything that could stop calls reaching you folds into one "Needs attention" row: notifications, lock-screen calls, battery, Bluetooth or Wi-Fi.
+  - **Favourites**: starred phones appear as avatars at the top. Nearby ones call with one tap.
+  - **Nearby phones** get larger cards. The suggested connection is the big labelled button (Wi-Fi when both phones have it, otherwise Bluetooth), and the other is a small round button.
+  - **Recent calls**: who you called and who called you, with how long ago, the length and the radio. Missed calls are red. Tap to call back when that phone is nearby; long-press to star or remove.
+  - Recent calls are kept only on your phone, and can be cleared or turned off in *Settings › Privacy & data*.
+  - The missed-call notification opens Home at Recent calls.
+- **Call screen**:
+  - A coloured state chip: Connecting (amber), Ringing (blue, pulsing), Connected (green, with link-quality bars), On hold (grey).
+  - A red badge on the avatar while you're muted.
+  - **Swipe to answer**: drag right to answer, left to decline, so a phone in a pocket can't answer by itself. TalkBack gets Answer and Decline actions.
+  - Haptic feedback when you answer, hang up, mute or switch the speaker. It follows your phone's touch-feedback setting.
+- **Welcome tour** on first run, with these steps:
+  1. What BlueCall does.
+  2. Why each permission is needed.
+  3. Your name.
+  4. Pick a style and palette.
+  5. Optional settings so calls reach you while the phone is locked.
+
+  You can replay it from *Settings › About*.
+- **Settings** is a list of sections, each opening its own page: Appearance, App icon, Calls, Sound & noise, Battery, Privacy & data, About. On a Fold's main screen the list stays on the left with the open page on the right.
+- **Themes: 8 styles × 51 palettes**, each style working with every palette. Choose them in *Settings › Appearance*, which has a live preview, the styles as small live tiles, palettes filtered by mood, and a **Surprise me** button.
+
+  | Style | Look |
+  |---|---|
+  | Liquid Glass | Frosted glass over flowing liquid colours (the original look) |
+  | Aurora | Glass over soft, slowly drifting light |
+  | Minimal | Calm, flat cards with soft shadows |
+  | Bold | Big shapes and solid colour |
+  | Paper | Warm paper with fine grain and soft shadows; "ink" in dark mode |
+  | Mono | Greyscale with a single accent colour |
+  | Neon | Glowing coloured outlines on near-black (always dark) |
+  | AMOLED Black | Pure black, easiest on an OLED battery (always dark) |
+
+  - **Palettes**:
+    - 49 named palettes in six moods: Vivid, Pastel, Nature, Neon, Deep and Seasonal.
+    - Plus your phone's own colours, and a custom colour from any hue.
+    - Every style and palette combination is checked for readable text contrast.
+  - **Light, dark or system** mode for the styles that aren't always dark. Clear, Frosted or Solid glass for the two glass styles.
+  - **Motion**: only Liquid Glass and Aurora move. Their background animation can be switched off, and also pauses in Battery Saver and when system animations are off. Every other style is a still drawing.
+  - Smooth spring animations throughout: presses, page changes, list updates and call controls.
+- **App icon**: choose Classic, Midnight, Sunset, Mint, Mono or Neon in *Settings › App icon*. Every icon works with Android's themed (monochrome) icons.
 
 ## Battery behaviour
 
@@ -76,7 +113,7 @@ Requirements: JDK 17+, Android SDK Platform **37.1**, NDK **29.0.14206865**, CMa
 
 ```bash
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # JVM unit tests (protocol, jitter buffer, state machine, routing, Wi-Fi payloads, settings)
+./gradlew testDebugUnitTest      # JVM unit tests (protocol, jitter buffer, state machine, routing, Wi-Fi payloads, layouts, styles, call history, settings)
 ./gradlew lintDebug
 ./gradlew connectedDebugAndroidTest   # on a connected phone: native Opus/RNNoise smoke test
 ./gradlew assembleRelease        # R8-minified, signed: app/build/outputs/apk/release/app-release.apk
@@ -136,6 +173,13 @@ The Bluetooth and audio paths need real hardware. Checklist:
    - Put BlueCall in split screen next to another app, and in a pop-up window. Each screen should stay usable down to a small pop-up.
    - During a call, swipe Home: the call shrinks into picture-in-picture. Mute and Hang up from its buttons, then tap it to go back to the full call screen.
 9. **Auto-offline**: set it to 15 min, go to the home screen, lock the phone. Once the phone next wakes after 15 min, BlueCall has shut down and posted a "went offline" note.
+10. **Look and feel**:
+    - **First run:** on a fresh install, the welcome tour runs; finish it to reach Home.
+    - **Styles and palettes:** in *Settings › Appearance*, try every style and a few palettes. Each switch should cross-fade, and text should stay readable.
+    - **Recent calls and favourites:** make a call, check it appears under Recent calls, star the other phone, then call it back from Favourites.
+    - **Missed calls:** ignore a call. It shows in red, and the missed-call notification opens Recent calls.
+    - **Answering:** swipe right to answer and left to decline; check the haptics.
+    - **App icon:** change the app icon. The launcher updates within a few seconds; re-add the home-screen shortcut if it disappears.
 
 ## How it works
 
@@ -169,6 +213,10 @@ Over Wi-Fi (Wi-Fi Aware), discovery and the data link replace the Bluetooth part
 - `wifi/`: Wi-Fi Aware publishing and discovery, the CONNECT/READY/BUSY messages, and the data link for each side of a call.
 - `telecom/`: `SystemCall`, the bridge to Android's calling system (Jetpack Telecom).
 - `ui/adaptive/`: `PaneLayouts` (pure, unit-tested rules for one or two panes, from window size and fold posture) and `TwoPanes`. The fold posture comes from Jetpack WindowManager.
+- `ui/theme/`: `Styles` (the 8 styles and how each adjusts colours), `Palettes` (51 palettes) and `SchemeGenerator` (Material schemes from a seed). Contrast of every style × palette is unit-tested.
+- `ui/glass/` and `ui/liquid/`: the style-aware surfaces (glass, flat, paper, neon…) and backgrounds (liquid shader, aurora, paper grain, neon grid…).
+- `ui/home/`, `ui/settings/`, `ui/onboarding/`: Home's phone cards, favourites and recent calls; the Settings pages and theme gallery; the welcome tour.
+- `data/`: settings, the stable phone ID, and recent calls and favourites (`CallHistory`, unit-tested, stored only on the phone).
 - `audio/`: `AudioEngine` (capture and playout threads), `JitterBuffer`, `RoutePolicy` (where audio goes as devices come and go, unit-tested), `AudioRouter` (follows the calling system, or sets mode, focus and the output device itself; proximity) and `VoiceEffects`.
 - `service/`: `BlueCallService` (owns everything; one `shutdown()` path) and the notifications.
 - `power/`: wakelocks, the non-wakeup idle check, and battery-settings shortcuts.
@@ -183,6 +231,8 @@ Over Wi-Fi (Wi-Fi Aware), discovery and the data link replace the Bluetooth part
   - Android pauses Wi-Fi Aware while a phone is in deep sleep, or using a hotspot. Wi-Fi calls reach it again once it wakes; Bluetooth calls always get through.
   - Wi-Fi calls are not end-to-end encrypted. Android sets up the Wi-Fi Aware link with a per-call passphrase, but it is exchanged in the clear, so it doesn't protect against someone nearby listening in. Bluetooth calls aren't encrypted either.
 - A Bluetooth call and Bluetooth earphones share one radio. If the audio breaks up with earphones on, a Wi-Fi call is more robust.
+- **Phone ID**: to recognise each other for recent calls and favourites, phones advertise a random ID next to their name while BlueCall is open. It stays the same between runs. *Settings › Privacy & data › Reset phone ID* makes a new one, and other phones then see yours as a new phone.
+- **App icon**: changing it switches the launcher entry. Some launchers take a few seconds, or remove the home-screen shortcut, which can then be added again from the apps list. Updating from 1.2 or earlier can also need the shortcut re-added once.
 - One-to-one calls only. Android 12+ only (no iOS).
 
 ## Licences

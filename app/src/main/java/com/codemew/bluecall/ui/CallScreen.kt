@@ -1,5 +1,11 @@
 package com.codemew.bluecall.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
@@ -272,27 +278,15 @@ private fun CallHeader(
 ) {
     val peer = state.peer
     val ringing = state is CallState.Incoming || state is CallState.Ringing || state is CallState.Dialing
-    GlassSurface(shape = RoundedCornerShape(50)) {
-        val wifi = peer?.transport == Transport.WIFI
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                if (wifi) Icons.Filled.Wifi else Icons.Filled.Bluetooth,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (peer == null) "BlueCall" else if (wifi) "BlueCall · Wi-Fi" else "BlueCall · Bluetooth",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
+    StateChip(state, ui)
     if (showAvatar) {
         Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
         AvatarWithHalo(
             peer?.name ?: "",
             ringing,
             if (compact) 84.dp else 124.dp,
+            muted = ui.muted && state is CallState.Active,
+            modifier =
             // Where picture-in-picture grows from: a 3:4 area around the avatar, matching its window.
             Modifier.onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
@@ -407,22 +401,81 @@ private fun PipCallContent(state: CallState, ui: CallUiState) {
     }
 }
 
+/** The call's state at a glance: a coloured chip saying what's happening and over which radio. */
 @Composable
-private fun AvatarWithHalo(name: String, ringing: Boolean, size: Dp, modifier: Modifier = Modifier) {
+private fun StateChip(state: CallState, ui: CallUiState) {
+    val peer = state.peer
+    val transport = if (peer?.transport == Transport.WIFI) "Wi-Fi" else "Bluetooth"
+    val (label, color) = when {
+        state is CallState.Dialing -> "Connecting · $transport" to Amber
+        state is CallState.Ringing -> "Ringing · $transport" to RingBlue
+        state is CallState.Incoming -> "Incoming · $transport" to RingBlue
+        state is CallState.Active && (ui.onHold || ui.peerOnHold) -> "On hold" to HoldGrey
+        state is CallState.Active -> "Connected · $transport" to CallGreen
+        else -> "Call ended" to HoldGrey
+    }
+    val pulsing = (state is CallState.Ringing || state is CallState.Incoming || state is CallState.Dialing) && LocalMotionAllowed.current
+    val dotAlpha = if (pulsing) breathing(0.35f, 700) else 1f
+    val animated by animateColorAsState(color, label = "chip")
+    GlassSurface(shape = RoundedCornerShape(50)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).graphicsLayer { alpha = dotAlpha }.clip(CircleShape).background(animated))
+            Spacer(Modifier.width(8.dp))
+            Icon(if (peer?.transport == Transport.WIFI) Icons.Filled.Wifi else Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            AnimatedContent(label, transitionSpec = { fadeIn(gentle).togetherWith(fadeOut(gentle)) }, label = "chipText") { text ->
+                Text(text, style = MaterialTheme.typography.labelLarge)
+            }
+            if (state is CallState.Active && ui.linkQuality != LinkQuality.UNKNOWN) {
+                Spacer(Modifier.width(10.dp))
+                SignalBars(
+                    when (ui.linkQuality) {
+                        LinkQuality.EXCELLENT -> 4
+                        LinkQuality.GOOD -> 3
+                        else -> 1
+                    },
+                )
+            }
+        }
+    }
+}
+
+private val Amber = Color(0xFFF59E0B)
+private val RingBlue = Color(0xFF60A5FA)
+private val HoldGrey = Color(0xFF9CA3AF)
+
+@Composable
+private fun AvatarWithHalo(name: String, ringing: Boolean, size: Dp, modifier: Modifier = Modifier, muted: Boolean = false) {
     // Breathe only while ringing (and motion is allowed), so nothing ticks during a call.
     val breath = if (ringing && LocalMotionAllowed.current) breathing(1.05f, 1400) else 1f
     Box(modifier.size(size * 1.7f), contentAlignment = Alignment.Center) {
         AnimatedVisibility(ringing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
             PulseRings(Color.White, Modifier.fillMaxSize(), rings = 3, periodMs = 2600)
         }
-        Avatar(
-            name,
-            size,
-            Modifier.graphicsLayer {
-                scaleX = breath
-                scaleY = breath
-            },
-        )
+        Box {
+            Avatar(
+                name,
+                size,
+                Modifier.graphicsLayer {
+                    scaleX = breath
+                    scaleY = breath
+                },
+            )
+            // A clear "you're muted" badge on the avatar.
+            AnimatedVisibility(
+                muted,
+                enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            ) {
+                Box(
+                    Modifier.size(size * 0.32f).clip(CircleShape).background(HangUpRed),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.MicOff, contentDescription = "You're muted", tint = Color.White, modifier = Modifier.size(size * 0.18f))
+                }
+            }
+        }
     }
 }
 
@@ -446,12 +499,7 @@ private fun StatusLine(state: CallState, ui: CallUiState) {
                     Spacer(Modifier.height(6.dp))
                     val details = buildList {
                         ui.latencyMs?.let { add("≈ $it ms delay") }
-                        when (ui.linkQuality) {
-                            LinkQuality.EXCELLENT -> add("Excellent link")
-                            LinkQuality.GOOD -> add("Good link")
-                            LinkQuality.POOR -> add("Weak link: move closer")
-                            LinkQuality.UNKNOWN -> Unit
-                        }
+                        if (ui.linkQuality == LinkQuality.POOR) add("Weak link: move closer")
                     }
                     if (details.isNotEmpty()) {
                         Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -486,20 +534,29 @@ private fun breathing(to: Float, periodMs: Int): Float {
     return value
 }
 
+/**
+ * Answering: swipe right to answer, left to decline, so a phone in a pocket
+ * doesn't answer by itself. Tiny windows keep two plain buttons.
+ */
 @Composable
 private fun IncomingControls(actions: CallActions, small: Boolean) {
+    if (!small) {
+        SwipeToAnswer(onAnswer = actions.onAnswer, onDecline = actions.onDecline, modifier = Modifier.padding(vertical = 24.dp))
+        return
+    }
     val glow = if (LocalMotionAllowed.current) breathing(1.08f, 900) else 1f
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
         RoundAction(Icons.Filled.CallEnd, "Decline", HangUpRed, actions.onDecline, small)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(if (small) 84.dp else 120.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
                 PulseRings(CallGreen, Modifier.matchParentSize(), rings = 2, periodMs = 1800)
                 GlassIconButton(
                     onClick = actions.onAnswer,
                     icon = Icons.Filled.Call,
                     contentDescription = "Answer",
-                    size = if (small) 62.dp else 78.dp,
+                    size = 62.dp,
                     tint = CallGreen,
+                    haptic = HapticFeedbackType.Confirm,
                     modifier = Modifier.graphicsLayer {
                         scaleX = glow
                         scaleY = glow
@@ -556,7 +613,14 @@ private fun InCallControls(
 private fun RoundAction(icon: ImageVector, label: String, color: Color, onClick: () -> Unit, small: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(if (small) 76.dp else 120.dp), contentAlignment = Alignment.Center) {
-            GlassIconButton(onClick = onClick, icon = icon, contentDescription = label, size = if (small) 62.dp else 78.dp, tint = color)
+            GlassIconButton(
+                onClick = onClick,
+                icon = icon,
+                contentDescription = label,
+                size = if (small) 62.dp else 78.dp,
+                tint = color,
+                haptic = HapticFeedbackType.Reject,
+            )
         }
         Text(label, style = MaterialTheme.typography.labelLarge)
     }

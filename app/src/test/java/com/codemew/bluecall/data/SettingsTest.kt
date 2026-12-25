@@ -116,4 +116,31 @@ class SettingsTest {
         assertTrue(noSystem.wifiCalling)
         assertFalse(noSystem.systemCalling)
     }
+
+    @Test
+    fun newSettingsDefaults() {
+        val s = emptyPreferences().toAppSettings()
+        assertEquals(ThemeStyle.LIQUID_GLASS, s.theme.style)
+        assertFalse(s.onboardingDone)
+        assertTrue(s.saveCallHistory)
+        assertEquals("classic", s.appIcon)
+    }
+
+    @Test
+    fun storedStyleIsReadAndUnknownFallsBack() {
+        assertEquals(ThemeStyle.NEON, mutablePreferencesOf(SettingsKeys.THEME_STYLE to "NEON").toAppSettings().theme.style)
+        assertEquals(
+            ThemeStyle.LIQUID_GLASS,
+            mutablePreferencesOf(SettingsKeys.THEME_STYLE to "HOLOGRAM").toAppSettings().theme.style,
+        )
+        assertEquals("classic", mutablePreferencesOf(SettingsKeys.APP_ICON to "").toAppSettings().appIcon)
+        val done = mutablePreferencesOf(
+            SettingsKeys.ONBOARDING_DONE to true,
+            SettingsKeys.SAVE_CALL_HISTORY to false,
+            SettingsKeys.APP_ICON to "neon",
+        ).toAppSettings()
+        assertTrue(done.onboardingDone)
+        assertFalse(done.saveCallHistory)
+        assertEquals("neon", done.appIcon)
+    }
 }

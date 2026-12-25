@@ -2,49 +2,55 @@ package com.codemew.bluecall.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothDisabled
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhoneLocked
-import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,14 +63,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -74,8 +83,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codemew.bluecall.call.CallEnd
 import com.codemew.bluecall.call.EndReason
+import com.codemew.bluecall.call.FavouriteContact
 import com.codemew.bluecall.call.NearbyPeer
+import com.codemew.bluecall.call.RecentCall
 import com.codemew.bluecall.call.Transport
+import com.codemew.bluecall.data.CallLogEntry
 import com.codemew.bluecall.service.PresenceState
 import com.codemew.bluecall.service.RadioStatus
 import com.codemew.bluecall.ui.adaptive.LocalFold
@@ -86,6 +98,9 @@ import com.codemew.bluecall.ui.glass.GlassButton
 import com.codemew.bluecall.ui.glass.GlassCard
 import com.codemew.bluecall.ui.glass.GlassIconButton
 import com.codemew.bluecall.ui.glass.GlassSurface
+import com.codemew.bluecall.ui.home.FavouritesStrip
+import com.codemew.bluecall.ui.home.PhoneCard
+import com.codemew.bluecall.ui.home.RecentCallRow
 import com.codemew.bluecall.ui.theme.CallGreen
 import com.codemew.bluecall.ui.theme.HangUpRed
 
@@ -101,6 +116,12 @@ data class HomeUi(
     val batteryUnrestricted: Boolean,
     val batteryCardDismissed: Boolean,
     val isSamsung: Boolean,
+    val favourites: List<FavouriteContact> = emptyList(),
+    val favouriteIds: Set<Int> = emptySet(),
+    val recents: List<RecentCall> = emptyList(),
+    val saveCallHistory: Boolean = true,
+    /** Changes when Home should bring Recent calls into view (opened from a missed call). */
+    val showRecentsRequest: Int = 0,
 )
 
 class HomeActions(
@@ -116,22 +137,37 @@ class HomeActions(
     val onAllowBattery: () -> Unit,
     val onDismissBattery: () -> Unit,
     val onSamsungBattery: () -> Unit,
+    val onToggleFavourite: (phoneId: Int, name: String) -> Unit = { _, _ -> },
+    val onRemoveRecent: (CallLogEntry) -> Unit = {},
 )
 
 private val listSpring = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
 
+/** A notice for the "Needs attention" group: a key for the list, and how to draw it. */
+private class Notice(val key: String, val content: @Composable (Modifier) -> Unit)
+
+/**
+ * Home: a calm status header, anything that needs attention folded into one
+ * row, favourites, nearby phones with the suggested connection, and recent calls.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(ui: HomeUi, actions: HomeActions) {
-    // Only ticks while a "call ended" banner may be showing.
-    val recentEnd = ui.lastEnd?.let { end -> end.takeIf { rememberTickingNow() - it.atMs < 8_000 } }
-    val wifiNotice = wifiNotice(ui, actions)
+    val now = rememberTickingNow()
+    // A "call ended" banner shows for a few seconds after each call.
+    val recentEnd = ui.lastEnd?.takeIf { now - it.atMs < 8_000 }
+    val notices = notices(ui, actions)
+    var attentionOpen by rememberSaveable { mutableStateOf(false) }
+    val attention = Attention(attentionOpen) { attentionOpen = !attentionOpen }
     val window = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
-    val layout = with(density) {
+    val layout = with(LocalDensity.current) {
         PaneLayouts.home(window.width.toDp().value, window.height.toDp().value, LocalFold.current)
     }
     val single = layout.split == Split.NONE
+    val mainList = rememberLazyListState()
+    LaunchedEffect(ui.showRecentsRequest) {
+        if (ui.showRecentsRequest > 0) mainList.scrollToEnd()
+    }
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -152,7 +188,7 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                 ),
             )
         },
-        bottomBar = { if (single) ExitBar(actions.onExit) },
+        bottomBar = { if (single) ExitBar(actions.onExit, overList = true) },
     ) { padding ->
         val top = padding.calculateTopPadding() + 4.dp
         val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
@@ -164,6 +200,7 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                         .windowInsetsPadding(horizontalInsets)
                         .widthIn(max = layout.maxContentWidth.dp)
                         .fillMaxWidth(),
+                    state = mainList,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -172,22 +209,30 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    statusItems(ui, actions, recentEnd, wifiNotice)
+                    statusItems(ui, actions, recentEnd, notices, attention)
+                    favouriteItems(ui, actions)
                     nearbyItems(ui, actions)
+                    recentItems(ui, actions, now)
                 }
             }
 
-            // Side by side (wide main screen, or half open like a book): status on
-            // one side with Exit under it, nearby phones on the other.
+            // Side by side (wide main screen, or half open like a book): you, your
+            // favourites and recent calls on one side with Exit under them, nearby
+            // phones on the other.
             Split.SIDE_BY_SIDE -> TwoPanes(
                 layout,
                 first = { insets ->
                     Column(Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Start))) {
                         LazyColumn(
                             Modifier.weight(1f).fillMaxWidth(),
+                            state = mainList,
                             contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = top, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) { statusItems(ui, actions, recentEnd, wifiNotice) }
+                        ) {
+                            statusItems(ui, actions, recentEnd, notices, attention)
+                            favouriteItems(ui, actions)
+                            recentItems(ui, actions, now)
+                        }
                         ExitBar(actions.onExit)
                     }
                 },
@@ -205,8 +250,8 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                 },
             )
 
-            // Flex Mode, half open on a table: status above the fold, nearby
-            // phones and their call buttons below it, within easy reach.
+            // Flex Mode, half open on a table: status above the fold; phones and
+            // their call buttons below it, within easy reach.
             Split.TOP_BOTTOM -> TwoPanes(
                 layout,
                 first = { insets ->
@@ -214,15 +259,22 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                         Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { statusItems(ui, actions, recentEnd, wifiNotice) }
+                    ) {
+                        statusItems(ui, actions, recentEnd, notices, attention)
+                        favouriteItems(ui, actions)
+                    }
                 },
                 second = { insets ->
                     Column(Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))) {
                         LazyColumn(
                             Modifier.weight(1f).fillMaxWidth(),
+                            state = mainList,
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) { nearbyItems(ui, actions) }
+                        ) {
+                            nearbyItems(ui, actions)
+                            recentItems(ui, actions, now)
+                        }
                         ExitBar(actions.onExit)
                     }
                 },
@@ -231,76 +283,137 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     }
 }
 
+private suspend fun LazyListState.scrollToEnd() {
+    val last = layoutInfo.totalItemsCount - 1
+    if (last >= 0) animateScrollToItem(last)
+}
+
+/** The "Needs attention" group: whether it's open, and how to open or close it. */
+private class Attention(val open: Boolean, val toggle: () -> Unit)
+
 private fun LazyListScope.statusItems(
     ui: HomeUi,
     actions: HomeActions,
     recentEnd: CallEnd?,
-    wifiNotice: (@Composable (Modifier) -> Unit)?,
+    notices: List<Notice>,
+    attention: Attention,
 ) {
     item(key = "status") { StatusCard(ui, actions, Modifier.animateItem()) }
-
-    val reachable = ui.bluetoothOn || ui.presence.online
-    if (ui.presence.online && !ui.bluetoothOn) {
-        item(key = "bluetooth-off") {
-            NoticeCard(
-                icon = Icons.Filled.BluetoothDisabled,
-                title = "Bluetooth is off",
-                body = "You can still call phones over Wi-Fi. Turn Bluetooth on to reach phones without Wi-Fi Aware too.",
-                action = "Turn on" to actions.onEnableBluetooth,
-                modifier = Modifier.animateItem(),
-            )
-        }
-    }
-    if (ui.presence.online && wifiNotice != null) {
-        item(key = "wifi") { wifiNotice(Modifier.animateItem()) }
-    }
-    if (reachable && !ui.notificationsAllowed) {
-        item(key = "notifications") {
-            NoticeCard(
-                icon = Icons.Filled.NotificationsOff,
-                title = "Notifications are off",
-                body = "Without them you won't hear incoming calls while the phone is locked.",
-                action = "Allow" to actions.onAllowNotifications,
-                modifier = Modifier.animateItem(),
-            )
-        }
-    }
-    if (reachable && !ui.fullScreenAllowed) {
-        item(key = "fullscreen") {
-            NoticeCard(
-                icon = Icons.Filled.PhoneLocked,
-                title = "Show calls on the lock screen",
-                body = "Allow full-screen notifications so incoming calls fill the screen when the phone is locked.",
-                action = "Allow" to actions.onAllowFullScreen,
-                modifier = Modifier.animateItem(),
-            )
-        }
-    }
-    if (reachable && !ui.batteryUnrestricted && !ui.batteryCardDismissed) {
-        item(key = "battery") { BatteryCard(ui.isSamsung, actions, Modifier.animateItem()) }
-    }
-
     recentEnd?.let { end ->
         item(key = "ended") { LastCallBanner(end, Modifier.animateItem()) }
     }
+    when (notices.size) {
+        0 -> Unit
+        1 -> item(key = notices.single().key) { notices.single().content(Modifier.animateItem()) }
+        else -> {
+            item(key = "attention") { AttentionHeader(notices.size, attention, Modifier.animateItem()) }
+            if (attention.open) {
+                notices.forEach { notice -> item(key = notice.key) { notice.content(Modifier.animateItem()) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttentionHeader(count: Int, attention: Attention, modifier: Modifier = Modifier) {
+    val open = attention.open
+    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f), label = "chevron")
+    GlassSurface(
+        modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = if (open) "Hide" else "Show",
+                onClick = attention.toggle,
+            ),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("$count things need your attention", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "So calls always reach you",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.graphicsLayer { rotationZ = rotation },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.favouriteItems(ui: HomeUi, actions: HomeActions) {
+    if (ui.favourites.isEmpty()) return
+    item(key = "favourites-header") { SectionTitle("Favourites", Modifier.animateItem().padding(top = 8.dp)) }
+    item(key = "favourites") { FavouritesStrip(ui.favourites, actions.onCall, Modifier.animateItem()) }
 }
 
 private fun LazyListScope.nearbyItems(ui: HomeUi, actions: HomeActions) {
-    if (ui.presence.online) {
-        item(key = "header") {
-            SectionTitle("Nearby phones", Modifier.animateItem().padding(top = 8.dp))
+    if (!ui.presence.online) return
+    item(key = "header") {
+        SectionTitle(
+            if (ui.peers.isEmpty()) "Nearby phones" else "Nearby phones · ${ui.peers.size}",
+            Modifier.animateItem().padding(top = 8.dp),
+        )
+    }
+    if (ui.peers.isEmpty()) {
+        item(key = "searching") { SearchingRow(ui.presence, Modifier.animateItem()) }
+    } else {
+        items(ui.peers, key = { it.sessionId }) { peer ->
+            PhoneCard(
+                peer,
+                favourite = peer.sessionId in ui.favouriteIds,
+                onCall = actions.onCall,
+                onToggleFavourite = { actions.onToggleFavourite(peer.sessionId, peer.name) },
+                modifier = Modifier.animateItem(fadeInSpec = listSpring, fadeOutSpec = listSpring),
+            )
         }
-        if (ui.peers.isEmpty()) {
-            item(key = "searching") { SearchingRow(ui.presence, Modifier.animateItem()) }
-        } else {
-            items(ui.peers, key = { it.sessionId }) { peer ->
-                PeerRow(
-                    peer,
-                    actions.onCall,
-                    Modifier.animateItem(fadeInSpec = listSpring, fadeOutSpec = listSpring),
-                )
-            }
+    }
+}
+
+private fun LazyListScope.recentItems(ui: HomeUi, actions: HomeActions, now: Long) {
+    if (!ui.saveCallHistory) return
+    item(key = "recents-header") { SectionTitle("Recent calls", Modifier.animateItem().padding(top = 8.dp)) }
+    if (ui.recents.isEmpty()) {
+        item(key = "recents-empty") { EmptyRecents(Modifier.animateItem()) }
+    } else {
+        items(ui.recents, key = { "recent-${it.entry.phoneId}-${it.entry.startedAtMs}" }) { recent ->
+            RecentCallRow(
+                recent,
+                now,
+                onCall = actions.onCall,
+                onToggleFavourite = { actions.onToggleFavourite(recent.entry.phoneId, recent.entry.name) },
+                onRemove = { actions.onRemoveRecent(recent.entry) },
+                modifier = Modifier.animateItem(fadeInSpec = listSpring, fadeOutSpec = listSpring),
+            )
         }
+    }
+}
+
+@Composable
+private fun EmptyRecents(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassSurface(Modifier.size(44.dp), shape = CircleShape) {
+            Icon(
+                Icons.Filled.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            "Your calls will show up here, with one-tap call back.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -329,7 +442,7 @@ private fun StatusCard(ui: HomeUi, actions: HomeActions, modifier: Modifier = Mo
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.BluetoothDisabled, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(12.dp))
-                            Text("Bluetooth is off", style = MaterialTheme.typography.titleMedium)
+                            Text("Bluetooth is off", style = MaterialTheme.typography.titleLarge)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -348,20 +461,20 @@ private fun StatusCard(ui: HomeUi, actions: HomeActions, modifier: Modifier = Mo
 
                     StatusKind.ONLINE -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
                                 PulseRings(CallGreen, Modifier.matchParentSize(), rings = 2, periodMs = 2800)
                                 StatusDot(CallGreen)
                             }
                             Spacer(Modifier.width(10.dp))
-                            Text("Online", style = MaterialTheme.typography.titleMedium)
+                            Text("You're online", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            "Nearby phones with BlueCall open can see you as “${ui.presence.name}”.",
+                            "Nearby phones see you as “${ui.presence.name}”",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RadioChip(Icons.Filled.Bluetooth, Icons.Filled.BluetoothDisabled, "Bluetooth", ui.presence.bluetooth)
                             if (ui.presence.wifi != RadioStatus.UNSUPPORTED) {
@@ -377,14 +490,14 @@ private fun StatusCard(ui: HomeUi, actions: HomeActions, modifier: Modifier = Mo
                     StatusKind.STARTING -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("Starting…", style = MaterialTheme.typography.titleMedium)
+                        Text("Getting ready…", style = MaterialTheme.typography.titleMedium)
                     }
 
                     StatusKind.OFFLINE -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(10.dp))
-                            Text("Offline", style = MaterialTheme.typography.titleMedium)
+                            Text("Offline", style = MaterialTheme.typography.titleLarge)
                         }
                         ui.presence.error?.let {
                             Spacer(Modifier.height(6.dp))
@@ -394,6 +507,58 @@ private fun StatusCard(ui: HomeUi, actions: HomeActions, modifier: Modifier = Mo
                 }
             }
         }
+    }
+}
+
+/** Everything that stops calls reaching this phone, in order of importance. */
+@Composable
+private fun notices(ui: HomeUi, actions: HomeActions): List<Notice> {
+    val reachable = ui.bluetoothOn || ui.presence.online
+    val wifi = wifiNotice(ui, actions)
+    return buildList {
+        if (reachable && !ui.notificationsAllowed) {
+            add(
+                Notice("notifications") { m ->
+                    NoticeCard(
+                        icon = Icons.Filled.NotificationsOff,
+                        title = "Notifications are off",
+                        body = "Without them you won't hear incoming calls while the phone is locked.",
+                        action = "Allow" to actions.onAllowNotifications,
+                        modifier = m,
+                    )
+                },
+            )
+        }
+        if (reachable && !ui.fullScreenAllowed) {
+            add(
+                Notice("fullscreen") { m ->
+                    NoticeCard(
+                        icon = Icons.Filled.PhoneLocked,
+                        title = "Show calls on the lock screen",
+                        body = "Allow full-screen notifications so incoming calls fill the screen when the phone is locked.",
+                        action = "Allow" to actions.onAllowFullScreen,
+                        modifier = m,
+                    )
+                },
+            )
+        }
+        if (ui.presence.online && !ui.bluetoothOn) {
+            add(
+                Notice("bluetooth-off") { m ->
+                    NoticeCard(
+                        icon = Icons.Filled.BluetoothDisabled,
+                        title = "Bluetooth is off",
+                        body = "You can still call phones over Wi-Fi. Turn Bluetooth on to reach phones without Wi-Fi Aware too.",
+                        action = "Turn on" to actions.onEnableBluetooth,
+                        modifier = m,
+                    )
+                },
+            )
+        }
+        if (reachable && !ui.batteryUnrestricted && !ui.batteryCardDismissed) {
+            add(Notice("battery") { m -> BatteryCard(ui.isSamsung, actions, m) })
+        }
+        if (ui.presence.online && wifi != null) add(Notice("wifi", wifi))
     }
 }
 
@@ -474,7 +639,7 @@ private fun LastCallBanner(end: CallEnd, modifier: Modifier = Modifier) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onTertiary,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
         )
     }
@@ -512,75 +677,6 @@ private fun SearchingRow(presence: PresenceState, modifier: Modifier = Modifier)
     }
 }
 
-@Composable
-private fun PeerRow(peer: NearbyPeer, onCall: (NearbyPeer, Transport) -> Unit, modifier: Modifier = Modifier) {
-    val only = peer.transports.singleOrNull()
-    val rowModifier = if (only != null) {
-        Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            role = Role.Button,
-            onClickLabel = "Call over ${transportName(only)}",
-            onClick = { onCall(peer, only) },
-        )
-    } else {
-        Modifier
-    }
-    GlassSurface(modifier.fillMaxWidth().then(rowModifier), shape = RoundedCornerShape(24.dp)) {
-        Row(
-            Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(peer.name, 46.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(peer.name, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    peer.bluetoothBars?.let { bars ->
-                        Icon(
-                            Icons.Filled.Bluetooth,
-                            contentDescription = "Bluetooth",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        SignalBars(bars)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    if (peer.wifi) {
-                        Icon(
-                            Icons.Filled.Wifi,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "Wi-Fi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                peer.transports.forEach { transport ->
-                    GlassIconButton(
-                        onClick = { onCall(peer, transport) },
-                        icon = if (transport == Transport.WIFI) Icons.Filled.Wifi else Icons.Filled.Bluetooth,
-                        contentDescription = "Call ${peer.name} over ${transportName(transport)}",
-                        size = 46.dp,
-                        tint = CallGreen,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun transportName(transport: Transport) = if (transport == Transport.WIFI) "Wi-Fi" else "Bluetooth"
-
 /** A small pill that says whether this phone is reachable over one radio. */
 @Composable
 private fun RadioChip(on: ImageVector, off: ImageVector, label: String, status: RadioStatus) {
@@ -593,6 +689,7 @@ private fun RadioChip(on: ImageVector, off: ImageVector, label: String, status: 
         RadioStatus.NEEDS_LOCATION, RadioStatus.NO_PERMISSION -> "$label needs access"
         RadioStatus.UNSUPPORTED -> "No $label"
     }
+    val onActive = MaterialTheme.colorScheme.onPrimary
     GlassSurface(
         shape = RoundedCornerShape(50),
         tint = if (active) MaterialTheme.colorScheme.primary else Color.Unspecified,
@@ -602,13 +699,13 @@ private fun RadioChip(on: ImageVector, off: ImageVector, label: String, status: 
                 if (active) on else off,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (active) onActive else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (active) onActive else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -656,13 +753,24 @@ private fun wifiNotice(ui: HomeUi, actions: HomeActions): (@Composable (Modifier
     }
 }
 
+/**
+ * Exit, always at hand. When the list scrolls underneath it ([overList]), a soft
+ * fade behind it keeps the list from showing through its text.
+ */
 @Composable
-private fun ExitBar(onExit: () -> Unit) {
+private fun ExitBar(onExit: () -> Unit, overList: Boolean = false) {
+    val bg = MaterialTheme.colorScheme.background
+    val fade = if (overList) {
+        Modifier.background(Brush.verticalGradient(0f to bg.copy(alpha = 0f), 0.35f to bg.copy(alpha = 0.85f), 1f to bg.copy(alpha = 0.95f)))
+    } else {
+        Modifier
+    }
     Column(
         Modifier
             .fillMaxWidth()
+            .then(fade)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp)
             .wrapContentWidth()
             .widthIn(max = PaneLayouts.READABLE_WIDTH.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -674,7 +782,7 @@ private fun ExitBar(onExit: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Stops calling over Bluetooth and Wi-Fi and closes the app completely. No battery use until you open it again.",
+            "Turns BlueCall fully off. No battery use until you open it again.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

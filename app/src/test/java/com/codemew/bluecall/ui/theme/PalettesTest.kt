@@ -13,6 +13,23 @@ class PalettesTest {
         assertEquals(Palettes.DYNAMIC, ids.first())
         assertEquals(Palettes.CUSTOM, ids.last())
         assertTrue("many colour choices", ids.size >= 14)
+        assertTrue("at least 40 named palettes", Palettes.presets.size >= 40)
+    }
+
+    @Test
+    fun theOriginalPalettesStillResolve() {
+        val original = listOf(
+            "ocean", "aurora", "sunset", "lavender", "rose", "forest",
+            "mint", "citrus", "ember", "coral", "midnight", "graphite",
+        )
+        original.forEach { assertEquals(it, Palettes.resolveId(it)) }
+    }
+
+    @Test
+    fun everyGroupHasPalettesAndNamesAreUnique() {
+        PaletteGroup.entries.forEach { assertTrue(it.label, Palettes.inGroup(it).size >= 4) }
+        assertEquals(Palettes.presets.size, Palettes.presets.map { it.name }.toSet().size)
+        Palettes.featured.forEach { assertEquals(it, Palettes.resolveId(it)) }
     }
 
     @Test

@@ -71,7 +71,8 @@ class SchemeGeneratorTest {
 
     @Test
     fun primaryFollowsTheSeedHue() {
-        val hues = Palettes.presets.filter { it.id != "graphite" }.map {
+        // Near-grey seeds have no meaningful hue to keep.
+        val hues = Palettes.presets.filter { SchemeGenerator.toOklch(it.seed.toArgb()).c >= 0.05 }.map {
             SchemeGenerator.toOklch(SchemeGenerator.scheme(it.seed, dark = false).primary.toArgb()).h to
                 SchemeGenerator.toOklch(it.seed.toArgb()).h
         }

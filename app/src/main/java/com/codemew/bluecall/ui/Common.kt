@@ -48,6 +48,10 @@ import com.codemew.bluecall.data.NoiseSettings
 import com.codemew.bluecall.ui.glass.GlassSurface
 import com.codemew.bluecall.ui.glass.LocalMotionAllowed
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 /** A round glass avatar with the person's initial. */
 @Composable
@@ -148,6 +152,33 @@ fun formatDuration(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+/**
+ * When something happened, as a short phrase: "Just now", "5 min ago", "2 h ago",
+ * "Yesterday", a weekday within the last week, then a date.
+ */
+fun formatAgo(nowMs: Long, thenMs: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
+    val diff = (nowMs - thenMs).coerceAtLeast(0)
+    if (diff < 60_000) return "Just now"
+    if (diff < 3_600_000) return "${diff / 60_000} min ago"
+    val now = Calendar.getInstance(zone, locale).apply { timeInMillis = nowMs }
+    val then = Calendar.getInstance(zone, locale).apply { timeInMillis = thenMs }
+    val days = daysBetween(then, now)
+    return when {
+        days == 0 -> "${diff / 3_600_000} h ago"
+        days == 1 -> "Yesterday"
+        days < 7 -> SimpleDateFormat("EEEE", locale).apply { timeZone = zone }.format(thenMs)
+        now.get(Calendar.YEAR) == then.get(Calendar.YEAR) -> SimpleDateFormat("d MMM", locale).apply { timeZone = zone }.format(thenMs)
+        else -> SimpleDateFormat("d MMM yyyy", locale).apply { timeZone = zone }.format(thenMs)
+    }
+}
+
+/** Whole calendar days from [a] to [b]. */
+private fun daysBetween(a: Calendar, b: Calendar): Int {
+    val start = (a.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+    val end = (b.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+    return Math.round((end.timeInMillis - start.timeInMillis) / 86_400_000.0).toInt()
 }
 
 @Composable
